@@ -18,10 +18,12 @@ extern "C" {
   #include "id3v2.h"
 }
 
+
 #include "player.h"
 #include "volume.h"
 #include "navigation.h"
 // #include "display.h"
+#include "controller.h"
 
 
 #define TFT_CS  11 // To display chip-select pin
@@ -40,9 +42,13 @@ File root;
 
 File audioFile;
 
-  uint16_t lineBuffer[320];
+
+Mp3PlayerController ctr;
+
 
 int PNGDraw(PNGDRAW *pDraw) {
+  uint16_t lineBuffer[320];
+
   png.getLineAsRGB565(pDraw, lineBuffer, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
   display.startWrite();
   display.setAddrWindow(0, pDraw->y, pDraw->iWidth, 1);
@@ -120,11 +126,12 @@ void setup() {
   navigationSetup();
   //displaySetup();
 
-  display.init(240, 320);
-  display.setRotation(0);
-  display.fillScreen(0);
-  display.println(F("Hello"));
-  display.setSPISpeed(40000000);
+  // display.init(240, 320);
+  // display.setRotation(0);
+  // display.fillScreen(0);
+  // display.println(F("Hello"));
+  // display.setSPISpeed(4000000);
+
 
 
   if (!SD.begin(CARDCS)) {
@@ -132,25 +139,25 @@ void setup() {
     while (1)
       ;  // don't do anything more
   }
-  Serial.println("SD OK");
+  
+  ctr.setMusicPlayer(getMusicPlayer());
 
+  // audioFile = SD.open("/1.mp3");
 
-  audioFile = SD.open("/1.mp3");
+  // ID3Parser parser;
+  // id3_parser_init(&parser, print_frame);
 
-  ID3Parser parser;
-  id3_parser_init(&parser, print_frame);
+  // uint8_t buffer[4096];
+  // size_t bytes_read;
 
-  uint8_t buffer[4096];
-  size_t bytes_read;
-
-  while (audioFile.available() && parser.state != STATE_DONE) {
-    int bytes_read = audioFile.read((uint8_t *)buffer, 4096);
-    if (bytes_read > 0) {
-      id3_parser_feed(&parser, buffer, bytes_read);
-    }
-  }
-  // close the file:
-  audioFile.close();
+  // while (audioFile.available() && parser.state != STATE_DONE) {
+  //   int bytes_read = audioFile.read((uint8_t *)buffer, 4096);
+  //   if (bytes_read > 0) {
+  //     id3_parser_feed(&parser, buffer, bytes_read);
+  //   }
+  // }
+  // // close the file:
+  // audioFile.close();
 
 }
 
@@ -160,37 +167,11 @@ void setup() {
 
 void loop() {
   volumeLoop(getMusicPlayer());
-  navigationLoop(getMusicPlayer());
+  navigationLoop(&ctr);
   //displayLoop();
   delay(10);
+  //Serial.printf("%d\n",rand());
 
 
 }
 
-
-
-/// File listing helper
-void printDirectory(File dir, int numTabs) {
-  while (true) {
-
-    File entry = dir.openNextFile();
-    if (!entry) {
-      // no more files
-      //Serial.println("**nomorefiles**");
-      break;
-    }
-    for (uint8_t i = 0; i < numTabs; i++) {
-      Serial.print('\t');
-    }
-    Serial.print(entry.name());
-    if (entry.isDirectory()) {
-      Serial.println("/");
-      printDirectory(entry, numTabs + 1);
-    } else {
-      // files have sizes, directories do not
-      Serial.print("\t\t");
-      Serial.println(entry.size(), DEC);
-    }
-    entry.close();
-  }
-}

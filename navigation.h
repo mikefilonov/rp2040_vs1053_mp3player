@@ -2,7 +2,6 @@
 #define NAVIGATION_H
 
 #include <Adafruit_seesaw.h>
-#include <Adafruit_VS1053.h>
 
 #define SS_SWITCH_SELECT 1
 #define SS_SWITCH_UP 2
@@ -12,7 +11,19 @@
 
 #define SEESAW_ADDR 0x49
 
+
+class NavigationWheelController {
+    public:
+      virtual void onSelectButtonPress() = 0;
+      virtual void onUpButtonPress() = 0;
+      virtual void onDownButtonPress() = 0;
+      virtual void onLeftButtonPress() = 0;
+      virtual void onRightButtonPress() = 0;
+      virtual void onWheelSpin(int8_t delta) = 0;
+};
+
+
 void navigationSetup();
-void navigationLoop(Adafruit_VS1053_FilePlayer* musicPlayer);
+void navigationLoop(NavigationWheelController*);
 
 #endif
