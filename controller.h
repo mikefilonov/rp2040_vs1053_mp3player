@@ -6,8 +6,10 @@
 #include <SD.h>
 
 #include "navigation.h"
+#include "player.h"
 
 enum PlayerState { 
+  PLAYER_STATE_NO_SD_DETECTED,
   PLAYER_STATE_NO_TRACK_SELECTED,
   PLAYER_STATE_READY
  }; 
@@ -18,11 +20,22 @@ SPIClassRP2040 SPI1_bus(spi1, 28, 29, 26, 27);
 
 
 
-class Mp3PlayerController : public NavigationWheelController {
+class Mp3PlayerController :
+    public NavigationWheelController,
+    public VS1053PlayerEvents {
   protected:
     Adafruit_VS1053_FilePlayer* musicPlayer;
-    PlayerState state = PlayerState::PLAYER_STATE_NO_TRACK_SELECTED;
+    PlayerState state = PlayerState::PLAYER_STATE_NO_SD_DETECTED;
     int playbackSpeed = 1;
+
+    uint8_t minVolume = 0;
+    uint8_t maxVolume = 20;
+    uint8_t currentVolume = 5;
+    uint8_t vs1053volumes[21] = {
+    255, 128,
+    /* +8 */ 100, 78, 70, 64, 56, 48,
+    /* +4 */ 40, 34, 30, 24, 20, 16, 12, 8,
+    /* +1 */ 4, 3, 2, 1, 0};
 
     char currentFile[256] = {0};
 
@@ -31,32 +44,38 @@ class Mp3PlayerController : public NavigationWheelController {
       musicPlayer = mp;
     }
 
-
-
-
     bool findNextFile(bool backwards = false) {
       bool fileFound = false;
       char prevFile[256] = {0};
+
+      if (state == PlayerState::PLAYER_STATE_NO_SD_DETECTED) {
+        SD.end();
+        SD.begin(CARDCS, SPI1_bus);
+        state = PlayerState::PLAYER_STATE_NO_TRACK_SELECTED;
+      }
+
       File root = SD.open("/");
       if (!root) {
         Serial.println("can't open root");
-        return false;
+        SD.end();
+        SD.begin(CARDCS, SPI1_bus);
+        root = SD.open("/");
+
+        if (!root) {
+          return false;
+        } 
       }
 
       while (true) {
         File entry = root.openNextFile();
 
-        
         if (!entry) {
           // no more files, break the loop
           Serial.println("no more files");
-          SD.end();
-          SD.begin(CARDCS, SPI1_bus);
-          //SD.begin(CARDCS);
-
+          state = PlayerState::PLAYER_STATE_NO_SD_DETECTED;
           break;
         }
-        Serial.printf("open: %s\n", entry.name());
+        Serial.printf("open: %s, current: %s, prev: %s\n", entry.name(), currentFile, prevFile);
         
         if (!entry.isFile()) {
           // not a file, go to next
@@ -105,6 +124,7 @@ class Mp3PlayerController : public NavigationWheelController {
           // found current track, but no previous (we are on the first track) - no backward search
           if (strnlen(prevFile, 256) == 0 && strncmp(name, currentFile, 256) == 0) {
             entry.close();
+            fileFound = true;
             break;
           }
           // found current track – push previous
@@ -125,11 +145,10 @@ class Mp3PlayerController : public NavigationWheelController {
     }
 
     void onSelectButtonPress() {
-      Serial.println("hi");
-      if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED) {
+      Serial.println("play/pause");
+      if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED 
+          || state == PlayerState::PLAYER_STATE_NO_SD_DETECTED) {
         bool found = findNextFile();
-        Serial.printf("found: %s", (found?"yes":"no"));
-
         if (found) {
           state = PlayerState::PLAYER_STATE_READY;
         }
@@ -140,8 +159,6 @@ class Mp3PlayerController : public NavigationWheelController {
       }
       
       if (musicPlayer->stopped()) {
-        Serial.printf("start playing %s\n", currentFile);
-
         musicPlayer->startPlayingFile(currentFile);
       } else {
         musicPlayer->pausePlaying(!musicPlayer->paused());
@@ -158,56 +175,75 @@ class Mp3PlayerController : public NavigationWheelController {
       playbackSpeed = max(0, playbackSpeed-1);
       musicPlayer->setPlaySpeed(playbackSpeed);
     }
-    void onLeftButtonPress() {
-      if (!musicPlayer->stopped()) {
-        musicPlayer->stopPlaying();
-      }
 
 
-
-
-      bool found = findNextFile(true);
+    void playNextFile(bool backwards = false) {
+      musicPlayer->stopPlaying();
+      delay(100);
+      bool found = findNextFile(backwards);
       if (!found) {
         return;
       }
       if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED) {
         state = PlayerState::PLAYER_STATE_READY;
       }
-      if (!musicPlayer->stopped()) {
-        musicPlayer->stopPlaying();
+
+      Serial.printf("start playing %s\n", currentFile);
+      musicPlayer->startPlayingFile(currentFile);
+      Serial.printf("done %s\n", currentFile);
+
+    }
+    
+    void onLeftButtonPress() {
+      // reset to beginin
+      if (musicPlayer->currentTrack) {
+        unsigned long currentPosition = musicPlayer->currentTrack.position();
+
+        // random number ~1s
+        if (currentPosition > 1024 * 30) {
+          musicPlayer->stopPlaying();
+          delay(100);
+          musicPlayer->startPlayingFile(currentFile);
+          return;
+        }
       }
 
-      musicPlayer->startPlayingFile(currentFile);
+      playNextFile(true);
     }
 
     void onRightButtonPress() {
-      if (!musicPlayer->stopped()) {
-        musicPlayer->stopPlaying();
-      }
-      delay(10);
-      bool found = findNextFile();
-      if (!found) {
-        return;
-      }
-      if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED) {
-        state = PlayerState::PLAYER_STATE_READY;
-      }
+      playNextFile();
+    }
 
+    void setVolume(uint8_t newVolume) {
+      currentVolume = max(min(newVolume, maxVolume), minVolume);
+      // vs1053volume is reversed = 0 is max, 255 is min
+      uint8_t vs1053volume = vs1053volumes[currentVolume];
+      Serial.printf("setting volume to c: %d vs1053: %d\n", currentVolume, vs1053volume);
 
-      Serial.printf("start playing %s\n", currentFile);
-
-
-      musicPlayer->startPlayingFile(currentFile);
+      musicPlayer->setVolume(vs1053volume, vs1053volume);
     }
 
     void onWheelSpin(int8_t delta) {
+      int8_t newVolume = max(min(currentVolume+delta, maxVolume), minVolume);
+      if (currentVolume != newVolume) setVolume(newVolume);
+    }
+
+    void onMusicPlayerStateChange(bool stopped) {
+      if (stopped) {
+        Serial.printf("Music stopped, next!");
+        onRightButtonPress();
+      }
+    }
+
+    // not used... yet?
+    void onSeekWheelSpin(int8_t delta) {
       //TODO: limit seek position to reasonable number (like don't go to negative number terretory?)
       if (musicPlayer->stopped()) {
         return;
       }
       unsigned long current = musicPlayer->currentTrack.position();
       musicPlayer->pausePlaying(true);
-
 
       for (int i = 0; i<10; i++) {
         if (musicPlayer->readyForData()) {
@@ -217,9 +253,7 @@ class Mp3PlayerController : public NavigationWheelController {
       }
 
       musicPlayer->setVolume(30, 30);
-
       musicPlayer->currentTrack.seek(delta * 32 * 1024 + current);
       musicPlayer->pausePlaying(false);
     }
-
 };
