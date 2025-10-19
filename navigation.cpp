@@ -48,7 +48,7 @@ void navigationSetup() {
   // get starting position
   encoder_position = ss.getEncoderPosition();
   // Serial.println("Turning on interrupts");
-  // ss.enableEncoderInterrupt();
+  ss.enableEncoderInterrupt();
   // ss.setGPIOInterrupts((uint32_t)1 << SS_SWITCH_UP, 1);
 }
 

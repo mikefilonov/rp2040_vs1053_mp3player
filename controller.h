@@ -12,6 +12,11 @@ enum PlayerState {
   PLAYER_STATE_READY
  }; 
 
+#define CARDCS 29       // Card chip select pin
+
+SPIClassRP2040 SPI1_bus(spi1, 28, 29, 26, 27);
+
+
 
 class Mp3PlayerController : public NavigationWheelController {
   protected:
@@ -34,16 +39,24 @@ class Mp3PlayerController : public NavigationWheelController {
       char prevFile[256] = {0};
       File root = SD.open("/");
       if (!root) {
+        Serial.println("can't open root");
         return false;
       }
 
       while (true) {
         File entry = root.openNextFile();
+
         
         if (!entry) {
           // no more files, break the loop
+          Serial.println("no more files");
+          SD.end();
+          SD.begin(CARDCS, SPI1_bus);
+          //SD.begin(CARDCS);
+
           break;
         }
+        Serial.printf("open: %s\n", entry.name());
         
         if (!entry.isFile()) {
           // not a file, go to next
@@ -112,16 +125,23 @@ class Mp3PlayerController : public NavigationWheelController {
     }
 
     void onSelectButtonPress() {
+      Serial.println("hi");
       if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED) {
         bool found = findNextFile();
+        Serial.printf("found: %s", (found?"yes":"no"));
+
         if (found) {
           state = PlayerState::PLAYER_STATE_READY;
         }
       }
+
       if(state != PlayerState::PLAYER_STATE_READY) {
         return;
       }
+      
       if (musicPlayer->stopped()) {
+        Serial.printf("start playing %s\n", currentFile);
+
         musicPlayer->startPlayingFile(currentFile);
       } else {
         musicPlayer->pausePlaying(!musicPlayer->paused());
@@ -139,6 +159,13 @@ class Mp3PlayerController : public NavigationWheelController {
       musicPlayer->setPlaySpeed(playbackSpeed);
     }
     void onLeftButtonPress() {
+      if (!musicPlayer->stopped()) {
+        musicPlayer->stopPlaying();
+      }
+
+
+
+
       bool found = findNextFile(true);
       if (!found) {
         return;
@@ -154,6 +181,10 @@ class Mp3PlayerController : public NavigationWheelController {
     }
 
     void onRightButtonPress() {
+      if (!musicPlayer->stopped()) {
+        musicPlayer->stopPlaying();
+      }
+      delay(10);
       bool found = findNextFile();
       if (!found) {
         return;
@@ -161,9 +192,10 @@ class Mp3PlayerController : public NavigationWheelController {
       if (state == PlayerState::PLAYER_STATE_NO_TRACK_SELECTED) {
         state = PlayerState::PLAYER_STATE_READY;
       }
-      if (!musicPlayer->stopped()) {
-        musicPlayer->stopPlaying();
-      }
+
+
+      Serial.printf("start playing %s\n", currentFile);
+
 
       musicPlayer->startPlayingFile(currentFile);
     }
@@ -176,12 +208,16 @@ class Mp3PlayerController : public NavigationWheelController {
       unsigned long current = musicPlayer->currentTrack.position();
       musicPlayer->pausePlaying(true);
 
+
       for (int i = 0; i<10; i++) {
         if (musicPlayer->readyForData()) {
           break;
         }
         delay(10);
       }
+
+      musicPlayer->setVolume(30, 30);
+
       musicPlayer->currentTrack.seek(delta * 32 * 1024 + current);
       musicPlayer->pausePlaying(false);
     }

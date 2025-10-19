@@ -1,6 +1,8 @@
 // Specifically for use with the Adafruit Feather, the pins are pre-set here!
 
 // include SPI, MP3 and SD libraries
+#include <Arduino.h>
+
 #include <SPI.h>
 #include <SD.h>
 #include "Adafruit_VS1053.h"
@@ -35,7 +37,6 @@ extern "C" {
 Adafruit_ST7789 display(TFT_CS, TFT_DC, TFT_MOSI, TFT_CLK, TFT_RST);
 PNG png;
 
-#define CARDCS 9        // Card chip select pin
 
 
 File root;
@@ -44,6 +45,7 @@ File audioFile;
 
 
 Mp3PlayerController ctr;
+
 
 
 int PNGDraw(PNGDRAW *pDraw) {
@@ -112,18 +114,70 @@ void print_frame(const char *id, const uint8_t *data, uint32_t size) {
     }
 }
 
-
 void setup() {
   Serial.begin(115200);
 
-  // Wait for serial port to be opened, remove this line for 'standalone' operation
+
+
+
+  //Wait for serial port to be opened, remove this line for 'standalone' operation
   while (!Serial) { delay(1); }
   delay(500);
   Serial.println("\n\nAdafruit VS1053 Feather Test");
 
-  playerSetup();
   volumeSetup();
   navigationSetup();
+  playerSetup();
+
+  //SPI1_bus.begin();
+
+  if (!SD.begin(CARDCS, SPI1_bus)) {
+//   if (!SD.begin(CARDCS)) {
+    Serial.println(F("SD failed, or not present"));
+    while (1)
+      ;  // don't do anything more
+  }
+
+
+
+  File root = SD.open("/");
+  if (!root) {
+    Serial.println("can't open root");
+  } else {
+      File entry = root.openNextFile();
+
+      
+      if (!entry) {
+        // no more files, break the loop
+        Serial.println("no more files");
+      }
+      Serial.printf("open: %s\n", entry.name());
+  }
+  auto mp = getMusicPlayer();
+
+  mp->sciWrite(VS1053_REG_MODE, VS1053_MODE_SM_LINE1 | VS1053_MODE_SM_SDINEW |
+                                 VS1053_MODE_SM_LAYER12);
+
+
+  uint8_t mp3buffer[32];
+  File audioFile2 = SD.open("/1.mp3");
+
+  //audioFile2.seek(getMusicPlayer()->mp3_ID3Jumper(audioFile2));
+  if (audioFile2) {
+  for(int i = 0; i<2; i++) {
+    int bytesread = audioFile2.read(mp3buffer, 32);
+    Serial.printf("bytesread: %d\n", bytesread);
+    if (bytesread < 1) {
+      break;
+    }
+  }
+  audioFile2.close();
+  } else {
+    Serial.printf("not found\n");
+  }
+
+  
+
   //displaySetup();
 
   // display.init(240, 320);
@@ -131,34 +185,8 @@ void setup() {
   // display.fillScreen(0);
   // display.println(F("Hello"));
   // display.setSPISpeed(4000000);
-
-
-
-  if (!SD.begin(CARDCS)) {
-    Serial.println(F("SD failed, or not present"));
-    while (1)
-      ;  // don't do anything more
-  }
-  
+ 
   ctr.setMusicPlayer(getMusicPlayer());
-
-  // audioFile = SD.open("/1.mp3");
-
-  // ID3Parser parser;
-  // id3_parser_init(&parser, print_frame);
-
-  // uint8_t buffer[4096];
-  // size_t bytes_read;
-
-  // while (audioFile.available() && parser.state != STATE_DONE) {
-  //   int bytes_read = audioFile.read((uint8_t *)buffer, 4096);
-  //   if (bytes_read > 0) {
-  //     id3_parser_feed(&parser, buffer, bytes_read);
-  //   }
-  // }
-  // // close the file:
-  // audioFile.close();
-
 }
 
 
